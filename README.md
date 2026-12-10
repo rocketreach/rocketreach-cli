@@ -4,7 +4,23 @@
 
 ## Install
 
-Download the archive for your platform from [Releases](https://github.com/rocketreach/rocketreach-cli/releases), check it against `checksums.txt`, and put the `rocketreach` binary on your `PATH`. Archives are named `rocketreach_<version>_<os>_<arch>`, with a `tar.gz` for macOS and Linux and a `zip` for Windows, on amd64 and arm64.
+On macOS or Linux, the install script downloads the latest release for your machine, checks it against the release's `checksums.txt`, and puts `rocketreach` in `~/.local/bin`. It needs `curl` and `tar`, and no sudo:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/rocketreach/rocketreach-cli/main/install.sh | sh
+```
+
+To read the script before running it, download it first:
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/rocketreach/rocketreach-cli/main/install.sh
+less install.sh
+sh install.sh
+```
+
+Run it again to upgrade. To install a specific version, set `ROCKETREACH_VERSION`, as in `ROCKETREACH_VERSION=1.2.3 sh install.sh`. If `~/.local/bin` isn't on your `PATH`, the script prints the line to add to your shell's startup file.
+
+Or download the archive for your platform from [Releases](https://github.com/rocketreach/rocketreach-cli/releases), check it against `checksums.txt`, and put the `rocketreach` binary on your `PATH`. Archives are named `rocketreach_<version>_<os>_<arch>`, with a `tar.gz` for macOS and Linux and a `zip` for Windows, on amd64 and arm64.
 
 With Go 1.27 or newer you can build it yourself instead:
 

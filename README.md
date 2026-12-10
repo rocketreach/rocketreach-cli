@@ -4,7 +4,15 @@
 
 ## Install
 
-On macOS or Linux, the install script downloads the latest release for your machine, checks it against the release's `checksums.txt`, and puts `rocketreach` in `~/.local/bin`. It needs `curl` and `tar`, and no sudo:
+On macOS or Linux with [Homebrew](https://brew.sh):
+
+```sh
+brew install rocketreach/cli/rocketreach
+```
+
+This also installs shell completions for bash, zsh and fish. `brew upgrade rocketreach` updates it.
+
+On macOS or Linux without Homebrew, the install script downloads the latest release for your machine, checks it against the release's `checksums.txt`, and puts `rocketreach` in `~/.local/bin`. It needs `curl` and `tar`, and no sudo:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/rocketreach/rocketreach-cli/main/install.sh | sh

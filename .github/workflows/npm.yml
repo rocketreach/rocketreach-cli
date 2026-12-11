@@ -95,11 +95,15 @@ jobs:
         run: node src/npm/build.mjs --binaries binaries --version "$TAG" --out packages | tee packages.txt
 
       # Trusted publishing needs npm 11.5.1 or later, newer than the runner's
-      # npm, and Node 22.14.0 or later, which publish.mjs checks.
+      # npm, and Node 22.14.0 or later, which publish.mjs checks. The runner's
+      # Node lives under /usr/local, where npm can't write its man pages
+      # without root, so the new npm goes in a directory of its own, put first
+      # on PATH for the steps after this one.
       - name: Update npm
         run: |
-          npm install --global npm@11
-          npm --version
+          npm install --global --prefix "$RUNNER_TEMP/npm" npm@11
+          echo "$RUNNER_TEMP/npm/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/npm/bin/npm" --version
 
       # build.mjs lists the launcher last, so it's published after the
       # platform packages it depends on. publish.mjs skips versions already on

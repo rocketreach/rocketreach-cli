@@ -28,6 +28,18 @@ sh install.sh
 
 Run it again to upgrade. To install a specific version, set `ROCKETREACH_VERSION`, as in `ROCKETREACH_VERSION=1.2.3 sh install.sh`. If `~/.local/bin` isn't on your `PATH`, the script prints the line to add to your shell's startup file.
 
+On macOS, Linux or Windows with Node.js 18 or newer, install it from npm:
+
+```sh
+npm install -g @rocketreach/cli
+```
+
+`npm update -g @rocketreach/cli` upgrades it. To run it without installing, use `npx @rocketreach/cli` in place of `rocketreach`:
+
+```sh
+npx @rocketreach/cli --version
+```
+
 Or download the archive for your platform from [Releases](https://github.com/rocketreach/rocketreach-cli/releases), check it against `checksums.txt`, and put the `rocketreach` binary on your `PATH`. Archives are named `rocketreach_<version>_<os>_<arch>`, with a `tar.gz` for macOS and Linux and a `zip` for Windows, on amd64 and arm64.
 
 With Go 1.27 or newer you can build it yourself instead:

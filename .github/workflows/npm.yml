@@ -1,0 +1,174 @@
+name: npm
+
+# Publishes @rocketreach/cli and its six platform packages to npm when a GitHub
+# Release is published here. The packages are built from the Release's own
+# archives, checked against its checksums.txt, so they hold exactly the
+# binaries the Release does.
+#
+# npm trusted publishing authenticates this workflow by its OIDC token, so no
+# npm token is stored anywhere, and npm attaches a provenance statement tying
+# each version to this repo, the release commit and this run.
+#
+# A version higher than every one on npm gets the latest tag, which
+# `npm install` uses. An older one, published after a newer release, gets the
+# previous tag, so it can't move users back.
+#
+# Then the install job installs the published version on macOS, Linux and
+# Windows, with the commands the README gives.
+#
+# It uses no actions, only tools already on the runner. If it fails, rerun it:
+# versions already on npm are skipped. If it never ran, say because the Release
+# was published while Actions were off, a repo admin can run it on the
+# release's tag: gh workflow run npm.yml --repo rocketreach/rocketreach-cli --ref vX.Y.Z
+on:
+  release:
+    types: [published]
+  # Run on a release tag. The npm environment refuses any other ref.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: npm-${{ github.event.release.tag_name || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    # One publish at a time across all releases. Each run picks its tags from
+    # the versions already on npm, so two overlapping runs could both decide
+    # they're the highest. GitHub keeps only one run waiting per group: if a
+    # third release arrives while one waits, the waiting one is cancelled, and
+    # needs running by hand on its tag (see the top of this file).
+    concurrency:
+      group: npm-publish
+      cancel-in-progress: false
+    # npm's trusted publisher settings name this environment, which only
+    # admits v* tags.
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TAG: ${{ github.event.release.tag_name || github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    # An explicit bash adds pipefail, so a failed build isn't hidden by tee.
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check the tag
+        run: |
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::$TAG isn't a vX.Y.Z release tag"
+            exit 1
+          fi
+
+      - name: Check out the release
+        run: git clone --quiet --depth 1 --branch "$TAG" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" src
+
+      - name: Download and verify the archives
+        run: |
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir release \
+            --pattern 'rocketreach_*.tar.gz' --pattern 'rocketreach_*.zip' --pattern checksums.txt
+          cd release
+          sha256sum --check --strict checksums.txt
+
+      - name: Unpack the binaries
+        run: |
+          prefix="rocketreach_${TAG#v}_"
+          for archive in release/"$prefix"*; do
+            target="$(basename "$archive")"
+            target="${target#"$prefix"}"
+            target="${target%.tar.gz}"
+            target="${target%.zip}"
+            dir="binaries/rocketreach_$target"
+            mkdir -p "$dir"
+            case "$archive" in
+              *.tar.gz) tar -xzf "$archive" -C "$dir" rocketreach ;;
+              *.zip) unzip -q "$archive" rocketreach.exe -d "$dir" ;;
+            esac
+          done
+
+      - name: Build the packages
+        run: node src/npm/build.mjs --binaries binaries --version "$TAG" --out packages | tee packages.txt
+
+      # Trusted publishing needs npm 11.5.1 or later, newer than the runner's
+      # npm, and Node 22.14.0 or later, which publish.mjs checks.
+      - name: Update npm
+        run: |
+          npm install --global npm@11
+          npm --version
+
+      # build.mjs lists the launcher last, so it's published after the
+      # platform packages it depends on. publish.mjs skips versions already on
+      # npm and picks each version's tag.
+      - name: Publish
+        run: |
+          mapfile -t dirs < packages.txt
+          node src/npm/publish.mjs publish "${dirs[@]}"
+
+  # Runs the published version the ways the README gives, on macOS, Linux and
+  # Windows. It needs no secrets: the packages are public. It asks for this
+  # release's version, so a rerun after a newer release still tests this one.
+  install:
+    name: npm install (${{ matrix.os }})
+    needs: publish
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    permissions: {}
+    env:
+      TAG: ${{ github.event.release.tag_name || github.ref_name }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # A new version can take a few minutes to reach every registry mirror.
+      - name: Wait for npm to serve the launcher and this platform's package
+        run: |
+          version="${TAG#v}"
+          platform="$(node -p 'process.platform + "-" + process.arch')"
+          for pkg in "@rocketreach/cli-$platform" "@rocketreach/cli"; do
+            for attempt in $(seq 20); do
+              if [ "$(npm view --prefer-online "$pkg@$version" version 2>/dev/null)" = "$version" ]; then
+                break
+              fi
+              if [ "$attempt" -eq 20 ]; then
+                echo "::error::npm still doesn't serve $pkg@$version after 5 minutes"
+                exit 1
+              fi
+              sleep 15
+            done
+          done
+
+      # Before the global install, so npx has to fetch it from the registry.
+      - name: npx @rocketreach/cli --version
+        run: |
+          got="$(npx --yes "@rocketreach/cli@${TAG#v}" --version)"
+          if [ "$got" != "rocketreach version $TAG" ]; then
+            echo "::error::npx ran \"$got\", not $TAG"
+            exit 1
+          fi
+
+      - name: npm install -g @rocketreach/cli
+        run: |
+          npm install --global --prefer-online "@rocketreach/cli@${TAG#v}"
+          got="$(rocketreach --version)"
+          if [ "$got" != "rocketreach version $TAG" ]; then
+            echo "::error::npm installed \"$got\", not $TAG"
+            exit 1
+          fi
+
+      # The README's commands don't name a version, so they install whatever
+      # the latest tag points at, which has to be the highest version. One
+      # runner is enough, and publish.mjs doesn't run on Windows, where npm
+      # needs a shell.
+      - name: Check npm's latest tag
+        if: runner.os == 'Linux'
+        run: |
+          git clone --quiet --depth 1 --branch "$TAG" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" src
+          node src/npm/publish.mjs check-latest
